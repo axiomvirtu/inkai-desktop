@@ -1,0 +1,18 @@
+name = "inkai-api"
+main = "src/index.ts"
+compatibility_date = "2024-04-05"
+
+# Ganti kode portal sebelum production: wrangler secret put ADMIN_PORTAL_KEY
+[vars]
+ADMIN_PORTAL_KEY = "inkai-portal-ganti-saya"
+JWT_SECRET = "inkai-jwt-ganti-saya"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "inkai-db"
+database_id = "0f365499-e19c-4544-8ee7-b1bb24196f02"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "inkai-storage"
+

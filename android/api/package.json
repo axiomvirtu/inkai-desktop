@@ -1,0 +1,22 @@
+{
+  "name": "inkai-api",
+  "version": "1.0.0",
+  "description": "INKAI API on Cloudflare Workers",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute inkai-db --local --file=./schema.sql -y",
+    "db:push": "wrangler d1 execute inkai-db --remote --file=./schema.sql -y",
+    "db:migrate": "wrangler d1 execute inkai-db --remote --file=./migrations/002_expand.sql -y",
+    "db:auth": "wrangler d1 execute inkai-db --remote --file=./migrations/003_users_auth.sql -y"
+  },
+  "dependencies": {
+    "hono": "^4.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240405.0",
+    "typescript": "^5.0.4",
+    "wrangler": "^3.0.0"
+  }
+}

@@ -1,0 +1,22 @@
+# IDE / Editors
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# OS / Temp
+tmp/
+temp/
+*.log
+
+# Dependency Directories
+node_modules/
+**/node_modules/
+
+# Subfolders build folders
+desktop/dist/
+android/.dart_tool/
+android/.pub/
+android/.pub-cache/
+android/build/
