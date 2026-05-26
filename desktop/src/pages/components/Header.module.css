@@ -1,9 +1,0 @@
-/* Header styles */
-.dashboard-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem;
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
