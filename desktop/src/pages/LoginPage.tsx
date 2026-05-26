@@ -5,6 +5,10 @@ import "./LoginPage.css";
 
 interface LoginPageProps {
   onLogin?: (email: string, password: string) => Promise<boolean>;
+  onForgotPassword?: (email: string) => Promise<void>;
+  onSetupAdmin?: () => void;
+  onRegister?: () => void;
+  authError?: string | null;
 }
 
 function ShieldIcon() {
@@ -82,12 +86,13 @@ function FeatureItem({ icon, title, subtitle }: { icon: React.ReactNode; title: 
   );
 }
 
-export default function LoginPage({ onLogin }: LoginPageProps) {
+export default function LoginPage({ onLogin, onForgotPassword, onSetupAdmin, onRegister, authError }: LoginPageProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -96,12 +101,33 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
     setError("");
+    setMessage("");
     setIsLoading(true);
     try {
       if (onLogin) {
         const success = await onLogin(email, password);
-        if (!success) setError("Email/NIA atau kata sandi salah.");
+        if (!success) setError("Email/NIA atau kata sandi salah. Pastikan akun terdaftar di Firebase.");
       }
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleForgot() {
+    if (!email) {
+      setError("Silakan masukkan email Anda di kolom email terlebih dahulu untuk mereset kata sandi.");
+      return;
+    }
+    setError("");
+    setMessage("");
+    setIsLoading(true);
+    try {
+      if (onForgotPassword) {
+        await onForgotPassword(email);
+        setMessage("Tautan reset kata sandi telah dikirim ke email Anda!");
+      }
+    } catch (err: any) {
+      setError(err.message || "Gagal mengirim tautan reset.");
     } finally {
       setIsLoading(false);
     }
@@ -146,7 +172,8 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             <h1 className="lp-form-title">Selamat Datang Kembali!</h1>
             <p className="lp-form-subtitle">Masuk untuk melanjutkan ke akun Anda</p>
 
-            {error && <div className="lp-error-banner">{error}</div>}
+            {(error || authError) && <div className="lp-error-banner">{error || authError}</div>}
+            {message && <div className="lp-error-banner" style={{ backgroundColor: "#e3fcec", color: "#00b341", border: "1px solid #c3f2d6" }}>{message}</div>}
 
             <div className="lp-field-group">
               <label className="lp-label" htmlFor="email-input">Email atau NIA</label>
@@ -190,7 +217,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             </div>
 
             <div className="lp-forgot-row">
-              <button type="button" className="lp-forgot-btn">Lupa kata sandi?</button>
+              <button type="button" className="lp-forgot-btn" onClick={handleForgot} disabled={isLoading}>Lupa kata sandi?</button>
             </div>
 
             <button
@@ -206,11 +233,19 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
               )}
             </button>
 
-            <div className="lp-register-row">
-              <span className="lp-register-text">Belum memiliki akun? </span>
-              <button type="button" className="lp-register-btn">Daftar Sekarang</button>
-            </div>
           </form>
+
+          {/* Tautan Daftar */}
+          <div style={{ marginTop: "20px", textAlign: "center" }}>
+            <span className="lp-register-text">Belum punya akun? </span>
+            <button
+              type="button"
+              className="lp-register-btn"
+              onClick={() => onRegister?.()}
+            >
+              Daftar sekarang
+            </button>
+          </div>
         </div>
       </div>
     </div>

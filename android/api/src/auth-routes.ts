@@ -13,6 +13,7 @@ import {
   publicUser,
   portalKeyValid,
   getUserFromToken,
+  deleteFirebaseUser,
 } from './auth'
 import {
   normalizeRole,
@@ -248,6 +249,35 @@ export function registerAuthRoutes(app: App) {
     }
   })
 
+  /** Register an admin account in local D1 sqlite - secured with portal key */
+  app.post('/api/auth/register-admin', async (c) => {
+    try {
+      const portalKey = c.req.header('X-Portal-Key') || ''
+      if (!portalKeyValid(c, portalKey)) {
+        return c.json({ success: false, message: 'Kode portal tidak valid' }, 403)
+      }
+
+      const body = await c.req.json<{
+        id?: string; email?: string; password?: string; name?: string
+      }>()
+      const email = (body.email || '').trim().toLowerCase()
+      const name = (body.name || '').trim()
+      const id = body.id || crypto.randomUUID()
+      
+      const salt = generateSalt()
+      const passwordHash = await hashPassword(body.password || 'admin-pass-dummy', salt)
+
+      await c.env.DB.prepare(
+        `INSERT INTO users (id, email, password_hash, password_salt, name, role, is_active)
+         VALUES (?, ?, ?, ?, ?, 'admin', 1)`,
+      ).bind(id, email, passwordHash, salt, name || email).run()
+
+      return c.json({ success: true, id, message: 'Akun admin berhasil didaftarkan di database lokal' }, 201)
+    } catch (error) {
+      return c.json({ success: false, message: (error as Error).message }, 500)
+    }
+  })
+
   app.get('/api/users/creatable-roles', requireUserManager, async (c) => {
     const actor = c.get('user')
     const roles = creatableRoles(actor)
@@ -408,6 +438,14 @@ export function registerAuthRoutes(app: App) {
 
       if (normalizeRole(String(existing.role)) === 'admin' && normalizeRole(actor.role) !== 'admin') {
         return c.json({ success: false, message: 'Hanya admin yang boleh menghapus admin' }, 403)
+      }
+
+      // Try to delete from Firebase if service account is configured
+      const projId = c.env.FIREBASE_PROJECT_ID
+      const clientEmail = c.env.FIREBASE_CLIENT_EMAIL
+      const privKey = c.env.FIREBASE_PRIVATE_KEY
+      if (projId && clientEmail && privKey && id) {
+        await deleteFirebaseUser(projId, clientEmail, privKey, id)
       }
 
       await c.env.DB.prepare('DELETE FROM auth_sessions WHERE user_id = ?').bind(id).run()

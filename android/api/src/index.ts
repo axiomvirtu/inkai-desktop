@@ -16,6 +16,9 @@ export type Bindings = {
   JWT_SECRET: string
   ONESIGNAL_APP_ID?: string
   ONESIGNAL_REST_API_KEY?: string
+  FIREBASE_PROJECT_ID?: string
+  FIREBASE_CLIENT_EMAIL?: string
+  FIREBASE_PRIVATE_KEY?: string
 }
 
 const app = new Hono<{ Bindings: Bindings }>()
@@ -45,11 +48,17 @@ app.post('/api/upload', async (c) => {
       return c.json({ success: false, message: 'No file uploaded' }, 400)
     }
 
-    const ext = file.name.split('.').pop() || 'png'
-    const filename = `upload_${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`
+    const key = body['key']
+    let filename = ''
+    if (key && typeof key === 'string') {
+      filename = key
+    } else {
+      const ext = file.name.split('.').pop() || 'png'
+      filename = `upload_${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`
+    }
     
     await c.env.BUCKET.put(filename, await file.arrayBuffer(), {
-      httpMetadata: { contentType: file.type }
+      httpMetadata: { contentType: file.type || 'application/octet-stream' }
     })
 
     const url = `${new URL(c.req.url).origin}/api/uploads/${filename}`

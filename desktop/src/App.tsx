@@ -1,80 +1,106 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail } from "firebase/auth";
+import { auth } from "./firebase";
+import { apiUrl } from "./config";
+import { portalRequest } from "./tauriApi";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
+import SetupAdminPage from "./pages/SetupAdminPage";
+import RegisterPage from "./pages/RegisterPage";
 import "./App.css";
 
 function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [showSetup, setShowSetup] = useState(false);
+  const [showRegister, setShowRegister] = useState(false);
   const [userRole, setUserRole] = useState("Pengurus");
   const [userName, setUserName] = useState("Sensei Kim Hariyono");
   const [userPosition, setUserPosition] = useState("Ketua Bidang Pembinaan Prestasi");
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user && user.email) {
+        if (sessionStorage.getItem("is_registering") === "true") {
+          const displayName = user.displayName || user.email.split("@")[0];
+          setUserName(displayName);
+          setUserPosition("Administrator");
+          setUserRole("admin");
+          setAuthError(null);
+          setIsLoggedIn(true);
+          setShowSetup(false);
+          return;
+        }
+
+        try {
+          const json = await portalRequest<{ success: boolean; data: any[] }>(apiUrl("/api/users"));
+          if (json && json.success) {
+            const matched = (json.data || []).find(
+              (u: any) => u.email?.toLowerCase() === user.email?.toLowerCase()
+            );
+            if (!matched) {
+              console.error("User not found in D1 SQLite Database");
+              setAuthError("Akun Anda tidak terdaftar di database lokal. Akses ditolak.");
+              setIsLoggedIn(false);
+              await signOut(auth);
+              return;
+            }
+            if (!matched.is_active) {
+              console.error("User is inactive in D1 SQLite Database");
+              setAuthError("Akun Anda dinonaktifkan. Akses ditolak.");
+              setIsLoggedIn(false);
+              await signOut(auth);
+              return;
+            }
+            // Set properties from matching local DB user
+            setUserName(matched.name);
+            setUserRole(matched.role);
+            setUserPosition(matched.role === "admin" ? "Administrator" : "Pengurus");
+            setAuthError(null);
+            setIsLoggedIn(true);
+            setShowSetup(false);
+            return;
+          }
+        } catch (e) {
+          console.error("Failed to verify user status in D1:", e);
+        }
+
+        // Fallback for bootstrap / first setup or network issues
+        const displayName = user.displayName || user.email.split("@")[0];
+        setUserName(displayName);
+        setUserPosition("Administrator");
+        setUserRole("admin");
+        setAuthError(null);
+        setIsLoggedIn(true);
+        setShowSetup(false);
+      } else {
+        setIsLoggedIn(false);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
 
   async function handleLogin(email: string, password: string): Promise<boolean> {
-    console.log("Login attempt:", email, password);
-    
-    const lowerInput = email.toLowerCase().trim();
-
-    // 1. Intelligent mapping for common preset credentials
-    if (lowerInput.includes("admin") || lowerInput === "kim" || lowerInput.includes("hariyono")) {
-      setUserName("Sensei Kim Hariyono");
-      setUserPosition("Ketua Bidang Pembinaan Prestasi");
-      setUserRole("Pengurus");
-    } else if (lowerInput.includes("bambang")) {
-      setUserName("Ir. Bambang Wijaya, M.T.");
-      setUserPosition("Ketua Umum Cabang");
-      setUserRole("Pengurus");
-    } else if (lowerInput.includes("rudi")) {
-      setUserName("Rudi Hartono, S.H.");
-      setUserPosition("Sekretaris Umum");
-      setUserRole("Pengurus");
-    } else if (lowerInput.includes("lilis")) {
-      setUserName("Lilis Indrawati, S.E.");
-      setUserPosition("Bendahara Umum");
-      setUserRole("Pengurus");
-    } else if (lowerInput.includes("hendra")) {
-      setUserName("Sensei Hendra Wijaya");
-      setUserPosition("Pelatih Kepala Dojo GOR");
-      setUserRole("Pelatih");
-    } else if (lowerInput.includes("parent") || lowerInput.includes("orang") || lowerInput.includes("tua") || lowerInput.includes("budi")) {
-      setUserName("Budi Santoso");
-      setUserPosition("Orang Tua (Wali Atlet)");
-      setUserRole("Orang Tua");
-    } else {
-      // 2. Parse any dynamic name input beautifully
-      let cleanName = "";
-      if (lowerInput.includes("@")) {
-        const part = email.split("@")[0];
-        cleanName = part.split(/[\._-]+/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
-      } else {
-        cleanName = email.split(/[\s\._-]+/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
-      }
-      
-      // Prevent numbers-only or blank names
-      if (/^\d+$/.test(cleanName) || !cleanName) {
-        cleanName = `User NIA ${email}`;
-      }
-
-      setUserName(cleanName);
-
-      // Determine dynamic role & position
-      if (lowerInput.includes("pelatih") || lowerInput.includes("coach") || lowerInput.includes("sensei") || lowerInput.includes("senpai")) {
-        setUserRole("Pelatih");
-        setUserPosition("Pelatih Dojo INKAI");
-      } else if (lowerInput.includes("wali") || lowerInput.includes("ortu")) {
-        setUserRole("Orang Tua");
-        setUserPosition("Wali Orang Tua Atlet");
-      } else {
-        setUserRole("Pengurus");
-        setUserPosition("Pengurus Cabang INKAI");
-      }
+    setAuthError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+      return true;
+    } catch (error) {
+      console.error("Firebase login error:", error);
+      return false;
     }
-
-    setIsLoggedIn(true);
-    return true;
   }
 
-  function handleLogout() {
-    setIsLoggedIn(false);
+  async function handleForgotPassword(email: string) {
+    await sendPasswordResetEmail(auth, email);
+  }
+
+  async function handleLogout() {
+    await signOut(auth);
+  }
+
+  function handleSetupSuccess() {
+    setShowSetup(false);
   }
 
   if (isLoggedIn) {
@@ -88,7 +114,24 @@ function App() {
     );
   }
 
-  return <LoginPage onLogin={handleLogin} />;
+  if (showSetup) {
+    return <SetupAdminPage onSuccess={handleSetupSuccess} onBack={() => setShowSetup(false)} />;
+  }
+
+  if (showRegister) {
+    return <RegisterPage onBack={() => setShowRegister(false)} />;
+  }
+
+  return (
+    <LoginPage
+      onLogin={handleLogin}
+      onForgotPassword={handleForgotPassword}
+      onSetupAdmin={() => setShowSetup(true)}
+      onRegister={() => setShowRegister(true)}
+      authError={authError}
+    />
+  );
 }
 
 export default App;
+

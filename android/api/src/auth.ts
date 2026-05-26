@@ -81,6 +81,19 @@ export async function getUserFromToken(
 }
 
 export async function requireAuth(c: Context<AuthEnv>, next: () => Promise<void>) {
+  const portalKey = c.req.header('X-Portal-Key') || ''
+  if (portalKey && portalKeyValid(c, portalKey)) {
+    c.set('user', {
+      id: 'admin-bootstrap-id',
+      email: 'admin@inkai.id',
+      name: 'Super Admin Desktop',
+      role: 'admin',
+      dojo_id: null,
+      dojo_name: null,
+      is_active: 1
+    })
+    return next()
+  }
   const header = c.req.header('Authorization')
   if (!header?.startsWith('Bearer ')) {
     return c.json({ success: false, message: 'Unauthorized' }, 401)
@@ -94,6 +107,19 @@ export async function requireAuth(c: Context<AuthEnv>, next: () => Promise<void>
 }
 
 export async function requireAdmin(c: Context<AuthEnv>, next: () => Promise<void>) {
+  const portalKey = c.req.header('X-Portal-Key') || ''
+  if (portalKey && portalKeyValid(c, portalKey)) {
+    c.set('user', {
+      id: 'admin-bootstrap-id',
+      email: 'admin@inkai.id',
+      name: 'Super Admin Desktop',
+      role: 'admin',
+      dojo_id: null,
+      dojo_name: null,
+      is_active: 1
+    })
+    return next()
+  }
   const header = c.req.header('Authorization')
   if (!header?.startsWith('Bearer ')) {
     return c.json({ success: false, message: 'Unauthorized' }, 401)
@@ -110,6 +136,19 @@ export async function requireAdmin(c: Context<AuthEnv>, next: () => Promise<void
 }
 
 export async function requireUserManager(c: Context<AuthEnv>, next: () => Promise<void>) {
+  const portalKey = c.req.header('X-Portal-Key') || ''
+  if (portalKey && portalKeyValid(c, portalKey)) {
+    c.set('user', {
+      id: 'admin-bootstrap-id',
+      email: 'admin@inkai.id',
+      name: 'Super Admin Desktop',
+      role: 'admin',
+      dojo_id: null,
+      dojo_name: null,
+      is_active: 1
+    })
+    return next()
+  }
   const header = c.req.header('Authorization')
   if (!header?.startsWith('Bearer ')) {
     return c.json({ success: false, message: 'Unauthorized' }, 401)
@@ -144,5 +183,118 @@ export function publicUser(row: Record<string, unknown>) {
     is_active: row.is_active === 1,
     created_at: row.created_at,
     last_login_at: row.last_login_at,
+  }
+}
+
+async function importPrivateKey(pem: string) {
+  const pemHeader = "-----BEGIN PRIVATE KEY-----"
+  const pemFooter = "-----END PRIVATE KEY-----"
+  const pemContents = pem
+    .replace(pemHeader, "")
+    .replace(pemFooter, "")
+    .replace(/\\n/g, "")
+    .replace(/\s/g, "")
+
+  const binaryDerString = atob(pemContents)
+  const binaryDer = new Uint8Array(binaryDerString.length)
+  for (let i = 0; i < binaryDerString.length; i++) {
+    binaryDer[i] = binaryDerString.charCodeAt(i)
+  }
+
+  return crypto.subtle.importKey(
+    "pkcs8",
+    binaryDer.buffer,
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      hash: "SHA-256",
+    },
+    false,
+    ["sign"]
+  )
+}
+
+function base64url(arr: Uint8Array | ArrayBuffer): string {
+  const binary = String.fromCharCode(...new Uint8Array(arr))
+  return btoa(binary)
+    .replace(/=/g, "")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+}
+
+export async function getGoogleAuthToken(clientEmail: string, privateKey: string): Promise<string> {
+  const key = await importPrivateKey(privateKey)
+  const header = {
+    alg: "RS256",
+    typ: "JWT",
+  }
+  const iat = Math.floor(Date.now() / 1000)
+  const exp = iat + 3600
+  const payload = {
+    iss: clientEmail,
+    scope: "https://www.googleapis.com/auth/identitytoolkit",
+    aud: "https://oauth2.googleapis.com/token",
+    exp: exp,
+    iat: iat,
+  }
+
+  const textEncoder = new TextEncoder()
+  const headerBase64 = base64url(textEncoder.encode(JSON.stringify(header)))
+  const payloadBase64 = base64url(textEncoder.encode(JSON.stringify(payload)))
+  const stringToSign = `${headerBase64}.${payloadBase64}`
+
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    textEncoder.encode(stringToSign)
+  )
+
+  const signatureBase64 = base64url(signature)
+  const jwt = `${stringToSign}.${signatureBase64}`
+
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt,
+    }),
+  })
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    throw new Error(`Failed to exchange JWT for token: ${errorText}`)
+  }
+
+  const data = await response.json() as { access_token: string }
+  return data.access_token
+}
+
+export async function deleteFirebaseUser(projectId: string, clientEmail: string, privateKey: string, uid: string): Promise<boolean> {
+  try {
+    const token = await getGoogleAuthToken(clientEmail, privateKey)
+    const url = `https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:batchDelete`
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        localIds: [uid],
+      }),
+    })
+    if (!response.ok) {
+      const text = await response.text()
+      console.error(`Firebase batchDelete error response: ${text}`)
+      return false
+    }
+    const data = await response.json() as any
+    console.log("Firebase batchDelete success:", data)
+    return true
+  } catch (e) {
+    console.error("Failed to delete user in Firebase Auth:", e)
+    return false
   }
 }
